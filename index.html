@@ -644,6 +644,9 @@ body.reporting #reportBar{display:flex;gap:8px;position:fixed;top:10px;right:10p
 .aisl{border:1px solid var(--line);background:#e0f2fe;color:#075985;border-radius:6px;padding:4px 9px;font-size:12px;text-decoration:none}
 
 #fDate{color-scheme:dark;cursor:pointer}html[data-theme=light] #fDate{color-scheme:light}
+.docs-row{display:flex;gap:6px;flex-wrap:wrap}.docs-row .btn{flex:1 1 auto;white-space:nowrap}
+.adm-only{display:none !important}body.role-admin .adm-only{display:inline-flex !important}
+#fDocsOpen.empty{opacity:.78}
 </style>
 <style id="pageStyle"></style>
 </head>
@@ -1035,7 +1038,8 @@ body.reporting #reportBar{display:flex;gap:8px;position:fixed;top:10px;right:10p
 
       <div><label>المنطقة (region)</label><input type="text" id="fRegion"></div>
       <div><label>العلم (flag)</label><input type="text" id="fFlag"></div>
-      <div><label>الخطورة (severity)</label><select id="fSev"></select></div><div></div>
+      <div><label>الخطورة (severity)</label><select id="fSev"></select></div>
+      <div><label>المستندات</label><div class="docs-row"><button type="button" class="btn sm" id="fDocsOpen">📁 مجلد المستندات</button><button type="button" class="btn sm adm-only" id="fDocsEdit">✏️ تعديل رابط المجلد</button></div></div>
 
       <div class="full"><label>الإجراءات المتخذة (action)</label><textarea id="fAction"></textarea></div>
       <div class="full"><label>رابط الصورة / الصور (photo) — حتى 4</label><textarea id="fPhoto" dir="ltr" placeholder="رابط صورة أو أكثر (حتى 4) — كل رابط في سطر مستقل
@@ -1880,7 +1884,7 @@ function load(){
   (inc||[]).forEach(r=>createIncident(r,true));
   (Array.isArray(layers)?layers:[]).forEach(l=>{ if(l && Array.isArray(l.features)) addUserLayer(l.name, l.features, {...l, silent:true}); });
   loadDrawings(draws);
-  if(roles && typeof roles==='object') roleCfg = {editorHash:roles.editorHash ?? null, lockAtStart:!!roles.lockAtStart};
+  if(roles && typeof roles==='object') roleCfg = {editorHash:roles.editorHash ?? null, lockAtStart:!!roles.lockAtStart, docsUrl:safeUrl(roles.docsUrl)};
 }
 const uid = () => 'i' + Date.now().toString(36) + Math.random().toString(36).slice(2,6);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -2396,8 +2400,20 @@ function openForm(latlng, inc, asNew){
   $('fPhoto').value = photoList(inc?.photo).join('\n') || (inc?.photo||''); $('fVideo').value = inc?.video||'';
   formIcon = asNew ? '' : (inc?.icon || ''); $('fIconUrl').value = /^data:/.test(formIcon) ? '' : formIcon; $('fIconFile').value='';
   renderExtras(inc?.extra); fillExtraKeys();
-  renderIconPreview(); map.closePopup(); $('incDlg').showModal();
+  docsRefresh(); renderIconPreview(); map.closePopup(); $('incDlg').showModal();
 }
+/* مجلد المستندات: رابط واحد عام يبقى ثابتاً (يُحفظ فوراً) ولا يغيّره إلا المدير؛ الفتح للجميع */
+function docsRefresh(){ const u = roleCfg.docsUrl||''; $('fDocsOpen').classList.toggle('empty', !u); $('fDocsOpen').title = u || 'لم يُحدَّد رابط المجلد بعد'; }
+$('fDocsOpen').onclick = ()=>{
+  const u = safeUrl(roleCfg.docsUrl); if(!u || !/^https?:/i.test(u)) return toast(can('admin') ? 'لا يوجد رابط — اضغط «تعديل رابط المجلد» لإضافته' : 'لم يُحدَّد رابط مجلد المستندات بعد (يضيفه المدير)');
+  window.open(u, '_blank', 'noopener');
+};
+$('fDocsEdit').onclick = ()=>{
+  if(!can('admin')) return deny();
+  const v = prompt('الصق رابط مجلد المستندات (Google Drive أو غيره) — اتركه فارغاً للمسح:', roleCfg.docsUrl||''); if(v===null) return;
+  const t = v.trim(); if(t && !/^https?:\/\//i.test(t)) return toast('الرابط يجب أن يبدأ بـ http:// أو https://');
+  roleCfg.docsUrl = t; save(); docsRefresh(); toast(t ? 'تم تثبيت رابط مجلد المستندات — يبقى حتى يغيّره المدير' : 'تم مسح رابط المجلد');
+};
 function openEdit(id){ const i = incidents.find(x=>x.id===id); if(i) openForm({lat:i.lat,lng:i.lng}, i); }
 
 $('fCancel').onclick = ()=> $('incDlg').close();
@@ -4580,7 +4596,7 @@ $('themeBtn').onclick = toggleTheme;
    ===================================================================== */
 /* ---------- الصلاحيات ---------- */
 const ROLE_NAME = {admin:'مدير', editor:'محرر', viewer:'مشاهدة فقط'};
-let role = 'admin', roleCfg = {editorHash:null, lockAtStart:false};
+let role = 'admin', roleCfg = {editorHash:null, lockAtStart:false, docsUrl:''};
 const can = op => role==='admin' || (role==='editor' && op!=='admin');
 const deny = ()=>{ toast('صلاحيتك الحالية ('+ROLE_NAME[role]+') لا تسمح بهذا الإجراء — من زر «الصلاحيات» يمكنك تبديل الدور'); return false; };
 function setRole(r, quiet){ if(window.__PROTECTED && !window.__PROTECTED.admin) r = 'viewer';
@@ -4746,7 +4762,7 @@ function mergeGroup(g){
 }
 
 /* ---------- نسخ احتياطي JSON (استبدال أو دمج) ---------- */
-const backupData = ()=>({app:'hormuz-incidents', v:9, savedAt:new Date().toISOString(), incidents:incidents.map(i=>{ const {marker,...r} = i; return r; }), statusIcons, types:customTypes, layers:layersData(), drawings:drawingsData()});
+const backupData = ()=>({app:'hormuz-incidents', v:9, savedAt:new Date().toISOString(), incidents:incidents.map(i=>{ const {marker,...r} = i; return r; }), statusIcons, types:customTypes, layers:layersData(), drawings:drawingsData(), docsUrl:roleCfg.docsUrl||''});
 $('backupBtn').onclick = ()=> $('backupDlg').showModal();
 $('bkClose').onclick = ()=> $('backupDlg').close();
 $('bkDown').onclick = ()=>{ dlFile(`hormuz_backup_${stamp()}.json`, JSON.stringify(backupData()), 'application/json'); toast(`تم تنزيل نسخة احتياطية (${incidents.length} حادث)`); };
@@ -4762,6 +4778,7 @@ $('bkFile').onchange = async e=>{
     const ids = new Set(incidents.map(i=>i.id));
     d.incidents.forEach(r=>{ if(!replace && (ids.has(r.id) || findDup(r))){ skipped++; return; } if(createIncident(r,true)) added++; });
     Object.entries(d.statusIcons||{}).forEach(([k,v])=>{ if(replace || !statusIcons[k]) statusIcons[k] = v; });
+    if(d.docsUrl && safeUrl(d.docsUrl) && (replace || !roleCfg.docsUrl)) roleCfg.docsUrl = safeUrl(d.docsUrl);
     (d.types||[]).forEach(registerType);
     (d.layers||[]).forEach(l=>{ if(l && Array.isArray(l.features) && (replace || !userLayers.some(x=>x.name===l.name))) addUserLayer(l.name, l.features, {...l, silent:true}); });
     if(replace) loadDrawings(d.drawings);
@@ -4812,6 +4829,7 @@ function applyBackup(d, mode){
     createIncident(r, true);
   });
   Object.entries(d.statusIcons||{}).forEach(([k,v])=>{ if(replace || !statusIcons[k]) statusIcons[k] = v; });
+    if(d.docsUrl && safeUrl(d.docsUrl) && (replace || !roleCfg.docsUrl)) roleCfg.docsUrl = safeUrl(d.docsUrl);
   (d.types||[]).forEach(registerType);
   (d.layers||[]).forEach(l=>{ if(l && Array.isArray(l.features) && (replace || !userLayers.some(x=>x.name===l.name))) addUserLayer(l.name, l.features, {...l, silent:true}); });
   if(replace || !drawings.length) loadDrawings(d.drawings);
