@@ -647,6 +647,20 @@ body.reporting #reportBar{display:flex;gap:8px;position:fixed;top:10px;right:10p
 .docs-row{display:flex;gap:6px;flex-wrap:wrap}.docs-row .btn{flex:1 1 auto;white-space:nowrap}
 .adm-only{display:none !important}body.role-admin .adm-only{display:inline-flex !important}
 #fDocsOpen.empty{opacity:.78}
+
+/* ===== (v10) شارة حالة المزامنة مع Drive ===== */
+/* داخل شريط الإحداثيات السفلي عند طرفه الأيسر الفارغ: لا يغطي الخريطة ولا أدواتها */
+#dsb{position:fixed;bottom:4px;left:8px;z-index:1200;display:flex;align-items:center;gap:8px;padding:3px 12px;border-radius:999px;font-size:12px;font-weight:600;line-height:1.5;background:var(--ibg);color:var(--txt);border:1px solid var(--line);box-shadow:var(--shadow);max-width:min(420px,36vw);direction:rtl;white-space:nowrap}
+#dsb .dst{overflow:hidden;text-overflow:ellipsis}
+#dsb[hidden]{display:none}
+#dsb .dsd{width:9px;height:9px;border-radius:50%;flex:none;background:var(--mut)}
+#dsb[data-s=saving]{border-color:#f59e0b}#dsb[data-s=saving] .dsd{background:#f59e0b;animation:dspulse 1s ease-in-out infinite}
+#dsb[data-s=ok]{border-color:var(--grn)}#dsb[data-s=ok] .dsd{background:var(--grn)}
+#dsb[data-s=fail]{border-color:var(--red);cursor:pointer}#dsb[data-s=fail] .dsd{background:var(--red)}
+#dsb[data-s=off]{cursor:pointer}
+#dsb button{all:unset;cursor:pointer;color:var(--acc);font-weight:700;padding:0 4px}#dsb button[hidden]{display:none}
+@keyframes dspulse{50%{opacity:.35}}@media(prefers-reduced-motion:reduce){#dsb .dsd{animation:none!important}}
+#drq .chips2{flex-wrap:nowrap}#drq #drqIn{flex:1;min-width:0}
 </style>
 <style id="pageStyle"></style>
 </head>
@@ -1205,9 +1219,10 @@ https://...   أو مسار الملف C:\..."></textarea></div>
   <div class="dh">☁ الحفظ والنسخ (Google Drive)</div>
   <div class="db">
     <div class="full"><label>رابط تطبيق الويب (Apps Script ‎/exec)</label><input type="text" id="dvUrl" dir="ltr" placeholder="https://script.google.com/macros/s/.../exec"></div>
-    <div><label>كلمة سر (اختيارية)</label><input type="password" id="dvTok" autocomplete="off"></div>
+    <div><label>رمز الحماية Token (16 خانة فأكثر)</label><input type="password" id="dvTok" autocomplete="off" dir="ltr"></div>
     <div style="align-self:end"><button type="button" class="btn sm" id="dvPing">اختبار الاتصال</button></div>
-    <div class="full"><label class="chk"><input type="checkbox" id="dvAuto"> جلب أحدث نسخة من Drive تلقائياً عند فتح/تحديث الصفحة (دمج بعد نسخة احتياطية)</label></div>
+    <div class="full"><label class="chk"><input type="checkbox" id="dvAuto"> المزامنة التلقائية مع Drive: حفظ فوري عند أي إضافة/تعديل/حذف + جلب أحدث نسخة عند فتح الصفحة</label></div>
+    <div class="full" id="drq"><label>رمز الربط السريع — لنقل الرابط والـ token إلى متصفح آخر (اعتبره كلمة سر)</label><div class="chips2"><button type="button" class="btn sm" id="drqCopy">📋 نسخ الرمز</button><input type="text" id="drqIn" dir="ltr" autocomplete="off" placeholder="الصق الرمز هنا: MD1.…"><button type="button" class="btn sm" id="drqApply">✔ تطبيق</button></div></div>
     <div class="full"><button type="button" class="btn primary" id="dvExport">☁️ تصدير JSON إلى Drive</button><div class="hint" id="dvLast"></div></div>
     <div class="full"><button type="button" class="btn" id="dvImport">⬇️ استيراد أحدث نسخة من Drive</button></div>
     <div><label>أو من الكمبيوتر</label><input type="file" id="dvFile" accept=".json,application/json" class="need-edit"></div>
@@ -1863,6 +1878,7 @@ function save(){ if(window.__PROTECTED){ if(!window.__PROTECTED.admin) return; i
   }catch(e){
     if(!saveWarned){ saveWarned = true; toast('تعذّر الحفظ التلقائي في المتصفح (التخزين ممتلئ أو غير متاح) — نزّل «الصفحة مستقلة» أو صدّر GeoJSON حتى لا تضيع التعديلات', 8000); }
   }
+  if(window.DS) window.DS.touch();      // (v10) أي حفظ محلي = تعديل يُرسَل إلى Drive تلقائياً
 }
 function load(){
   let inc=null, icons=null, layers=null, types=null, draws=null, roles=null;
@@ -4605,6 +4621,7 @@ function setRole(r, quiet){ if(window.__PROTECTED && !window.__PROTECTED.admin) 
   if(r==='viewer'){ if(typeof setMove==='function' && moveMode) setMove(false); if(pickMode) setPick(false); if(copyMode) setCopy(false); }
   try{ sessionStorage.setItem(KEY+'_role', r); }catch(e){}
   updateUndoBtns(); if(!quiet) toast('الدور الحالي: '+ROLE_NAME[r]);
+  if(window.DS) window.DS.roleChanged();
 }
 /* تغليف الدوال التي تعدّل البيانات: المشاهد لا يستطيع تنفيذها */
 [['openForm','edit'],['removeIncident','edit'],['pasteInc','edit'],['setMove','edit'],['setPick','edit'],['setCopy','edit'],['finishImport','edit'],['stageImport','edit']].forEach(([n,op])=>{
@@ -4790,13 +4807,15 @@ $('bkFile').onchange = async e=>{
 
 
 /* =====================================================================
-   (v9) الحفظ والنسخ عبر Google Drive (Apps Script) + جلب أحدث نسخة تلقائياً عند فتح/تحديث الصفحة
+   (v9) الحفظ والنسخ عبر Google Drive (Apps Script) + (v10) حفظ تلقائي متزامن وجلب أحدث نسخة عند الفتح
    - المجلد: الحوادث_البحرية  |  بادئة الملفات: incidents_  (يُضبط FOLDER_ID داخل DriveOnly.gs)
-   - يمكنك لصق رابط تطبيق الويب (…/exec) هنا مرة واحدة ليعمل مع كل من يفتح الملف: DRV_DEFAULT_URL
+   - الرابط والـ token يُحفظان في localStorage فقط (من نافذة الحفظ والنسخ أو رمز الربط السريع)
    ===================================================================== */
-const DRV_DEFAULT_URL = 'https://script.google.com/macros/s/AKfycby2VETpsrnH1i8xdk3mfCkejSsYNSSo5iq09vRZa2WiabR359_LjK8Ta1-b1SNDdR4B/exec';                       // اختياري: ضع رابط /exec هنا ليُستعمل افتراضياً
+/* ▼▼ للتعبئة اليدوية بـ Notepad (اختياري): ضع الرابط بين علامتي الاقتباس بعد url: والـ token بعد token: ثم احفظ الملف بترميز UTF-8.
+      تنبيه: من يملك الملف بعد التعبئة يملك صلاحية الكتابة في Drive — لا ترسله لأحد ولا تستخدم «تنزيل الصفحة» بعد التعبئة. ▼▼ */
+const DRV_PRESET = {url:'https://script.google.com/macros/s/AKfycbzPNPDVaAs_OEJwAaEKnbTOR6Aw_EPNqYJRd6E5GPzaSYAhiBVqfxoYhMONsA4GlV9q/exec', token:'Mar1time-Dash-8472-xKq28'};
 const DRV_PREFIX = 'incidents_', DRV_XLSX = 'الحوادث_البحرية';
-const drvCfg = (()=>{ let c = {url:'', token:'', auto:true, last:'', lastExport:''}; try{ Object.assign(c, JSON.parse(localStorage.getItem(KEY+'_drv')||'{}')); }catch(e){} if(!c.url) c.url = DRV_DEFAULT_URL; return c; })();
+const drvCfg = (()=>{ let c = {url:'', token:'', auto:true, last:'', lastExport:''}; try{ Object.assign(c, JSON.parse(localStorage.getItem(KEY+'_drv')||'{}')); }catch(e){} return c; })();
 const drvSave = ()=>{ try{ localStorage.setItem(KEY+'_drv', JSON.stringify(drvCfg)); return localStorage.getItem(KEY+'_drv') != null; }catch(e){ return false; } };   // الرابط وكلمة السر محليان فقط ولا يُصدَّران
 const drvStamp = ()=>{ const d = new Date(), p = n=>String(n).padStart(2,'0'); return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+'_'+p(d.getHours())+p(d.getMinutes()); };
 async function drvCall(body){
@@ -4808,7 +4827,7 @@ const drvErr = e => /غير معروف/.test(e.message) ? 'الكود المنش
   : /Failed to fetch|NetworkError|Load failed/i.test(e.message) ? 'تعذر الوصول إلى الرابط. تأكد من النشر بصلاحية Anyone وصحة الرابط.' : e.message;
 /* نسخة قبل الاستيراد في IndexedDB (للتراجع) */
 const idbKV = (mode, fn)=> new Promise((res,rej)=>{ try{ const q = indexedDB.open('drv-backup',1); q.onupgradeneeded = ()=>q.result.createObjectStore('kv');
-  q.onsuccess = ()=>{ const tx = q.result.transaction('kv', mode), st = tx.objectStore('kv'), rq = fn(st); tx.oncomplete = ()=>res(rq && rq.result); tx.onerror = ()=>rej(tx.error); }; q.onerror = ()=>rej(q.error); }catch(e){ rej(e); } });
+  q.onsuccess = ()=>{ const tx = q.result.transaction('kv', mode), st = tx.objectStore('kv'), rq = fn(st); tx.oncomplete = ()=>{ const v = rq && rq.result; try{ q.result.close(); }catch(e){} res(v); }; tx.onerror = ()=>rej(tx.error); }; q.onerror = ()=>rej(q.error); }catch(e){ rej(e); } });
 const putPre = async tag=>{ try{ await idbKV('readwrite', s=>s.put({ts:Date.now(), tag, data:JSON.stringify(backupData())}, 'pre-import')); }catch(e){} };
 async function undoImport(){
   if(!can('edit')) return deny();
@@ -4846,9 +4865,9 @@ const drvStoreFields = (say)=>{ drvCfg.url = $('dvUrl').value.trim(); drvCfg.tok
   if(say) drvMsg(ok ? '✓ تم حفظ الرابط في هذا المتصفح' : '⚠ تعذّر الحفظ: المتصفح يمنع التخزين المحلي (افتح الملف من مجلد ثابت أو عبر خادم، ولا تستخدم التصفح الخاص)'); };
 ['dvUrl','dvTok'].forEach(id=>{ $(id).addEventListener('input', ()=>drvStoreFields(false)); $(id).addEventListener('change', ()=>drvStoreFields(true)); });
 $('driveDlg').addEventListener('close', ()=>drvStoreFields(false));
-$('dvAuto').onchange = e=>{ drvCfg.auto = e.target.checked; drvSave(); };
+$('dvAuto').onchange = e=>{ drvCfg.auto = e.target.checked; drvSave(); if(window.DS) DS.cfgChanged(true); };
 $('dvPing').onclick = async ()=>{ drvCfg.url = $('dvUrl').value.trim(); drvCfg.token = $('dvTok').value.trim(); drvSave(); drvMsg('جارٍ الاختبار…');
-  try{ const j = await drvCall({action:'ping'}); drvMsg(`✔ متصل بالمجلد «${j.name}» — ${j.rows} نسخة محفوظة`); }catch(e){ drvMsg(drvErr(e), true); } };
+  try{ const j = await drvCall({action:'ping'}); drvMsg(`✔ متصل بالمجلد «${j.name}» — ${j.rows} نسخة محفوظة`); if(window.DS) DS.cfgChanged(true); }catch(e){ drvMsg(drvErr(e), true); } };
 $('dvExport').onclick = async ()=>{
   const b = $('dvExport'); b.disabled = true; const t0 = b.textContent; b.textContent = 'جارٍ الحفظ في Drive…';
   try{ const name = DRV_PREFIX+drvStamp()+'.json', j = await drvCall({action:'drive_save', name, content:JSON.stringify(backupData())});
@@ -4874,12 +4893,238 @@ $('dvFile').onchange = async e=>{ const f = e.target.files[0]; e.target.value = 
   try{ await putPre('file:'+f.name); const r = applyBackup(JSON.parse(await f.text()), 'merge'); drvMsg(`✔ الآن ${r.now} حادث (أُضيف ${r.added}، حُدّث ${r.upd})`); }catch(err){ drvMsg(err.message, true); } };
 $('dvUndo').onclick = undoImport;
 /* ---- الجلب التلقائي عند فتح/تحديث الصفحة ---- */
-async function drvAutoLoad(){
-  if(!drvCfg.url || !drvCfg.auto) return;
-  try{ const r = await drvImportLatest(true);
-    if(r){ toast(`☁ تم جلب أحدث نسخة من Drive (${r.name}): الآن ${r.now} حادث — أُضيف ${r.added}، حُدّث ${r.upd}`, 6000); if(r.before===0 && incidents.length) goHome(); } }
-  catch(e){ toast('☁ تعذّر الجلب التلقائي من Drive: '+drvErr(e), 6000); }
+function drvAutoLoad(){ DS.start(); }      // (v10) الجلب عند الفتح تتولاه طبقة DS (ملف ثابت + دمج/استبدال ذكي)
+
+/* =====================================================================
+   (v10) الحفظ التلقائي المتزامن مع Google Drive  —  طبقة html-drive-autosync
+   - أي إضافة/تعديل/حذف ← save() ← DS.touch() ← حفظ في Drive بعد ~1.8 ث (وفوراً عند إغلاق الصفحة)
+   - Drive هو المصدر: عند فتح الصفحة تُجلب أحدث نسخة وتُطبَّق تلقائياً (دمج إن كانت لديك تعديلات لم تُرسل)
+   - ملف واحد ثابت في المجلد (incidents_data.json) + نسخة تاريخية يومية واحدة تُحذف الأقدم من 30 يوماً
+   - الرابط والـ token داخل drvCfg في localStorage فقط (لا يدخلان JSON ولا الصفحة المنزّلة)
+   - تعمل لمن يملك صلاحية تعديل فقط: can('edit')
+   ===================================================================== */
+const DRV_RE = /^https:\/\/script\.google(usercontent)?\.com\/\S+$/;
+const DU = {get:()=>drvCfg.url||'', set(v){ drvCfg.url = v||''; drvSave(); }};
+const drvTok = {get:()=>drvCfg.token||'', set(v){ drvCfg.token = v||''; drvSave(); }};
+if(DRV_PRESET.url && !DU.get()) DU.set(String(DRV_PRESET.url).trim());
+if(DRV_PRESET.token && !drvTok.get()) drvTok.set(String(DRV_PRESET.token).trim());
+
+/* ---- أدوات البيانات ---- */
+const canon = v => Array.isArray(v) ? '['+v.map(canon).join(',')+']'
+  : (v && typeof v==='object') ? '{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+canon(v[k])).join(',')+'}'
+  : JSON.stringify(v===undefined ? null : v);
+/* بصمة المحتوى (بلا ts/savedAt) لمعرفة هل النسختان متطابقتان فعلاً */
+const sigOf = d => String(cyrb53(canon([d.incidents||[], d.statusIcons||{}, d.types||[], d.layers||[], d.drawings||[], d.docsUrl||''])));
+const hasData = d => !!((d.incidents||[]).length || (d.layers||[]).length || (d.drawings||[]).length || Object.keys(d.statusIcons||{}).length);
+/* دمج على المعرّف: عند التطابق تغلب نسختك المحلية (a)، والعناصر الموجودة في Drive فقط (b) تُضاف */
+function mergeData(a, b){
+  const by = (x, y, key)=>{ const m = new Map(); [...(y||[]), ...(x||[])].forEach(r=>{ if(r) m.set(key(r), r); }); return [...m.values()]; };
+  const out = {...b, ...a};
+  out.incidents = by(a.incidents, b.incidents, r=> r.id!=null ? r.id : canon(r));
+  out.layers    = by(a.layers,    b.layers,    r=> r.name!=null ? r.name : canon(r));
+  out.drawings  = by(a.drawings,  b.drawings,  r=> r.id!=null ? r.id : canon(r));
+  out.statusIcons = {...(b.statusIcons||{}), ...(a.statusIcons||{})};
+  out.types = [...new Set([...(b.types||[]), ...(a.types||[])])];
+  out.docsUrl = a.docsUrl || b.docsUrl || '';
+  delete out.ts;
+  return out;
 }
+
+/* ---- رمز الربط السريع (لنقل الإعداد بين المتصفحات) — اعتبره كلمة سر ---- */
+const drqMake = ()=> 'MD1.' + btoa(unescape(encodeURIComponent(JSON.stringify({u:DU.get(), t:drvTok.get()}))));
+function drqParse(txt){
+  const s = String(txt||'').trim();
+  if(!/^MD1\./.test(s)) throw new Error('الرمز غير صالح (يجب أن يبدأ بـ MD1.)');
+  let o; try{ o = JSON.parse(decodeURIComponent(escape(atob(s.slice(4))))); }catch(e){ throw new Error('تعذّر قراءة الرمز — انسخه كاملاً'); }
+  if(!o || !DRV_RE.test(String(o.u||'')) || !String(o.t||'').trim()) throw new Error('الرمز لا يحتوي رابطاً صالحاً أو token');
+  return {url:String(o.u).trim(), token:String(o.t).trim()};
+}
+
+window.DS = (function(){
+  const LK = {pend:KEY+'-drv-pend', seen:KEY+'-drv-seen', ts:KEY+'-drv-ts', sig:KEY+'-drv-sig'};
+  const g = k=>{ try{ return localStorage.getItem(k); }catch(e){ return null; } };
+  const p = (k,v)=>{ try{ v==null ? localStorage.removeItem(k) : localStorage.setItem(k, String(v)); }catch(e){} };
+  const DEBOUNCE = 1800, RETRY = [5000, 15000, 45000];
+  let timer = 0, rt = 0, fails = 0, inflight = false, chain = Promise.resolve(), forceNext = false, cfgKey = '';
+  const D = {applying:false, ready:false};
+  const T = (m)=> toast(m, 4500);
+  const allowed = ()=> typeof can==='function' && can('edit');
+  const on = ()=> allowed() && drvCfg.auto!==false && DRV_RE.test(DU.get()) && !!drvTok.get();
+  const curTs = ()=> +g(LK.ts) || 0;
+  const bump = floor=> p(LK.ts, Math.max(Date.now(), curTs()+1, (+floor||0)+1));
+  const markPend = ()=>{ if(!curTs()) bump(); p(LK.pend, '1'); };
+
+  /* ---- شارة الحالة ---- */
+  let el = document.getElementById('dsb');
+  if(!el){
+    el = document.createElement('div'); el.id = 'dsb'; el.setAttribute('role','status'); el.setAttribute('aria-live','polite'); el.hidden = true;
+    el.innerHTML = '<span class="dsd"></span><span class="dst"></span><button type="button" hidden>↩ تراجع</button>';
+    document.body.appendChild(el);
+  }
+  const tx = el.querySelector('.dst'), ub = el.querySelector('button');
+  ub.onclick = e=>{ e.stopPropagation(); undo(); };
+  const hm = ()=> new Date().toLocaleTimeString('en-GB', {hour:'2-digit', minute:'2-digit'});
+  const badge = (st, t)=>{ if(!allowed()){ el.hidden = true; return; } el.hidden = false; el.dataset.s = st; tx.textContent = t; };
+  const offWhy = ()=> drvCfg.auto===false ? 'المزامنة متوقفة' : !DU.get() ? 'لم يُدخل رابط Apps Script'
+    : !DRV_RE.test(DU.get()) ? 'الرابط غير صالح (انسخ رابط /exec كاملاً)' : !drvTok.get() ? 'لم يُدخل رمز الحماية Token' : '';
+  const offBadge = ()=> badge('off', '☁️ غير مربوط بـ Drive — '+offWhy()+' · اضغط للإعداد');
+  el.onclick = ()=>{
+    if(el.dataset.s==='off'){ if(can('edit')) $('driveBtn').click(); else toast('سجّل الدخول بصلاحية تعديل لإعداد الربط'); }
+    else if(el.dataset.s==='fail' && on()){ clearTimeout(rt); run(()=>sync()); }
+  };
+
+  /* ---- الاتصال ---- */
+  async function post(body, unload){
+    const payload = JSON.stringify({...body, token:drvTok.get()});
+    const o = {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:payload, redirect:'follow'};
+    let to = 0;
+    if(unload){ if(new Blob([payload]).size < 60000) o.keepalive = true; }
+    else if(window.AbortController){ const ac = new AbortController(); o.signal = ac.signal; to = setTimeout(()=>ac.abort(), 45000); }
+    try{
+      const r = await fetch(DU.get(), o); let j;
+      try{ j = await r.json(); }catch(e){ throw new Error('الرد ليس من تطبيق الويب. تأكد أن الرابط ينتهي بـ /exec'); }
+      if(j.conflict){ const er = new Error('conflict'); er.conflict = true; throw er; }
+      if(!j.ok){ const er = new Error(j.error || 'رفض الخادم الطلب'); er.auth = j.auth===false; throw er; }
+      return j;
+    }finally{ clearTimeout(to); }
+  }
+  const run = fn=>{ chain = chain.then(fn, fn); return chain; };
+  const backup = async json=>{ try{ await idbKV('readwrite', s=>s.put({ts:Date.now(), data:json}, 'pre-sync')); }catch(e){ T('تعذّر حفظ نسخة ما قبل المزامنة'); } };
+
+  /* تطبيق نسخة على الواجهة دون أن تُحسب كتعديل منك (لا ts ولا سجل تعديلات) */
+  function applyRemote(t){
+    D.applying = true; histBusy = true;
+    try{
+      try{ map.closePopup(); selIds.clear(); clearSelRing(); }catch(e){}
+      applyBackup(t, 'replace');
+    }finally{ histBusy = false; D.applying = false; }
+    try{ histInit(); }catch(e){}
+  }
+  async function undo(){
+    if(!can('edit')) return deny();
+    let pr = null; try{ pr = await idbKV('readonly', s=>s.get('pre-sync')); }catch(e){}
+    if(!pr){ T('لا توجد نسخة سابقة للتراجع'); return; }
+    if(!confirm('التراجع عن آخر تحديث من Drive؟ ستُرسل النسخة المسترجعة إلى Drive كتعديل جديد.')) return;
+    let prev; try{ prev = JSON.parse(pr.data); }catch(e){ T('نسخة التراجع تالفة'); return; }
+    if(!hasData(prev)){ ub.hidden = true; T('النسخة السابقة كانت فارغة (جهاز جديد) — لا يمكن التراجع إليها حتى لا تُمسح بيانات Drive'); return; }
+    try{ applyRemote(prev); }catch(e){ T('تعذّر التراجع: '+e.message); return; }
+    ub.hidden = true; D.touch(); T('تم التراجع');
+  }
+  function fail(kind, msg){
+    fails++; badge('fail', msg || '❌ فشل الحفظ — سيعاد المحاولة');
+    if(navigator.onLine===false) return;
+    clearTimeout(rt); rt = setTimeout(()=>run(()=> kind=='pull' ? sync() : push()), RETRY[Math.min(fails-1, 2)]);
+  }
+
+  /* ---- الإرسال ---- */
+  async function push(unload, retried){
+    if(!on() || !g(LK.pend)) return;
+    if(inflight && !unload) return;
+    inflight = true;
+    const snap = backupData(), ts = curTs(), sg = sigOf(snap), json = JSON.stringify({...snap, ts});
+    badge('saving', '⏳ جارٍ الحفظ…');
+    try{
+      const j = await post({action:'drive_save', auto:true, baseTs:+g(LK.seen)||0, force:forceNext||undefined, ts, content:json}, unload);
+      forceNext = false; fails = 0; p(LK.seen, Math.max(+g(LK.seen)||0, +j.ts||ts));
+      if(curTs()===ts){ p(LK.pend, null); p(LK.sig, sg); badge('ok', '✅ تم الحفظ '+hm()); }
+      else{ badge('saving', '⏳ جارٍ الحفظ…'); clearTimeout(timer); timer = setTimeout(()=>run(()=>push()), DEBOUNCE); }
+    }catch(e){
+      if(e.conflict && !retried){ inflight = false; try{ await pull(); }catch(e2){ fail('pull', '❌ تعذّر جلب Drive'); return; } return push(false, true); }
+      if(e.auth) badge('fail', '❌ رمز الحماية غير صحيح — راجع إعدادات الربط');
+      else if(e.conflict) fail('push', '❌ تعارض مع نسخة أحدث — سيعاد المحاولة');
+      else fail('push');
+    }finally{ inflight = false; }
+  }
+
+  /* ---- الجلب ---- */
+  async function pull(){
+    const j = await post({action:'drive_latest'});
+    let d = null, bad = false;
+    if(j.content){ try{ d = JSON.parse(j.content); if(!d || !Array.isArray(d.incidents)) throw 0; }catch(_){ d = null; bad = true; } }
+    const snap = backupData(), sgNow = sigOf(snap), lastSig = g(LK.sig) || '';
+    if(!d){                                   // لا ملف في Drive بعد، أو الملف تالف: نحتفظ بنسختك ونرفعها
+      if(bad){ forceNext = true; markPend(); T('ملف Drive غير صالح — بقيت بياناتك المحلية وستُرسل'); }
+      else if(hasData(snap)) markPend();
+      return;
+    }
+    const rts = +d.ts || +j.ts || 0, seen = +g(LK.seen) || 0, sgRem = sigOf(d);
+    let pend = !!g(LK.pend);
+    if(!hasData(d)){                          // لا نستبدل نسخة فيها بيانات بنسخة فارغة أبداً
+      p(LK.seen, Math.max(seen, rts));
+      if(hasData(snap)) markPend();
+      return;
+    }
+    if(sgRem===sgNow){                        // متطابقتان: لا شيء يُطبَّق
+      p(LK.seen, Math.max(seen, rts)); p(LK.sig, sgNow); p(LK.pend, null);
+    }else{
+      if(!seen && !pend && hasData(snap)) pend = true;               // أول ربط لهذا المتصفح وفيه بيانات محلية: ندمج ولا نكتب فوقها
+      const external = !pend && !!lastSig && lastSig!==sgNow;       // تغيّر المحتوى خارج المزامنة (مثلاً أعادته البوابة من خادمها): Drive يغلب
+      if(rts>seen || external){
+        await backup(JSON.stringify(snap));
+        pend = pend || !!g(LK.pend);
+        const target = pend ? mergeData(snap, d) : d;
+        try{ applyRemote(target); }
+        catch(err){ try{ applyRemote(snap); }catch(_){} throw err; }
+        p(LK.seen, rts);
+        if(pend){ bump(rts); p(LK.pend, '1'); }
+        else{ p(LK.ts, Math.max(curTs(), rts)); p(LK.pend, null); p(LK.sig, sigOf(backupData())); }
+        ub.hidden = false;
+        T(pend ? 'تم دمج تعديلاتك مع نسخة Drive' : 'تم تحديث البيانات من Drive');
+      }else if(!pend) p(LK.pend, null);
+    }
+    if(!g(LK.pend)) badge('ok', '✅ متزامن مع Drive '+hm());
+  }
+  async function sync(){
+    if(!on()) return offBadge();
+    badge('saving', '⏳ جلب أحدث نسخة…');
+    try{ await pull(); }
+    catch(e){
+      if(e.auth) return badge('fail', '❌ رمز الحماية غير صحيح — راجع إعدادات الربط');
+      return fail('pull', '❌ تعذّر جلب Drive — سيعاد المحاولة');
+    }
+    if(g(LK.pend)) await push();
+  }
+
+  /* ---- واجهة التحكم ---- */
+  D.touch = ()=>{
+    if(!D.ready || D.applying || !allowed()) return;
+    bump(); p(LK.pend, '1');
+    if(!on()) return offBadge();
+    badge('saving', '⏳ جارٍ الحفظ…'); clearTimeout(timer); timer = setTimeout(()=>run(()=>push()), DEBOUNCE);
+  };
+  D.start = ()=>{ D.ready = true; cfgKey = [DU.get(), drvTok.get(), drvCfg.auto].join('|'); if(!allowed()){ el.hidden = true; return; } if(!on()) return offBadge(); run(()=>sync()); };
+  D.roleChanged = ()=>{ if(!D.ready) return; if(!allowed()){ el.hidden = true; return; } if(!on()) return offBadge(); run(()=>sync()); };
+  D.cfgChanged = force=>{
+    if(!D.ready) return;
+    const k = [DU.get(), drvTok.get(), drvCfg.auto].join('|');
+    if(!force && k===cfgKey && el.dataset.s!=='off' && el.dataset.s!=='fail') return;
+    cfgKey = k; fails = 0; clearTimeout(rt);
+    if(!allowed()){ el.hidden = true; return; }
+    if(!on()) return offBadge();
+    run(()=>sync());
+  };
+  const flush = unload=>{ clearTimeout(timer); if(g(LK.pend) && on() && !inflight) push(unload); };
+  document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState=='hidden') flush(true); });
+  addEventListener('pagehide', ()=>flush(true));
+  addEventListener('beforeunload', ()=>flush(true));
+  addEventListener('online', ()=>{ fails = 0; clearTimeout(rt); if(on()) run(()=>sync()); });
+  return D;
+})();
+
+/* ---- ربط واجهة نافذة «الحفظ والنسخ» ---- */
+$('drqCopy').onclick = ()=>{
+  if(!DU.get() || !drvTok.get()) return drvMsg('أدخل الرابط والـ token أولاً ثم انسخ الرمز', true);
+  copyText(drqMake(), 'تم نسخ رمز الربط — اعتبره كلمة سر ولا ترسله في مجموعات');
+};
+$('drqApply').onclick = ()=>{
+  if(!can('edit')) return deny();
+  try{
+    const o = drqParse($('drqIn').value);
+    DU.set(o.url); drvTok.set(o.token); $('drqIn').value = ''; drvUi();
+    drvMsg('✔ تم تطبيق رمز الربط في هذا المتصفح'); DS.cfgChanged(true);
+  }catch(e){ drvMsg(e.message, true); }
+};
+$('driveDlg').addEventListener('close', ()=> DS.cfgChanged());
 
 
 /* =====================================================================
